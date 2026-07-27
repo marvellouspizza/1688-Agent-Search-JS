@@ -56,6 +56,7 @@ export function loadPurchaseConfig(options: {
   }
 
   assertSupportedConfigKeys(raw);
+  assertConfigValueTypes(raw);
 
   const providerValue = environ[PROVIDER_ENV]?.trim() || stringValue(raw.provider) || DEFAULT_PROVIDER;
   if (!(SUPPORTED_PROVIDERS as readonly string[]).includes(providerValue)) {
@@ -93,6 +94,15 @@ function assertSupportedConfigKeys(raw: Record<string, unknown>): void {
   }
   const unknown = Object.keys(raw).filter((key) => !SUPPORTED_CONFIG_KEYS.has(key)).sort();
   if (unknown.length > 0) throw new PurchaseConfigError(`配置包含未知配置项：${unknown.join(", ")}`);
+}
+
+function assertConfigValueTypes(raw: Record<string, unknown>): void {
+  for (const key of ["provider", "model", "searxng_base_url"] as const) {
+    if (!(key in raw)) continue;
+    if (typeof raw[key] !== "string" || !raw[key].trim()) {
+      throw new PurchaseConfigError(`${key} 必须是非空字符串`);
+    }
+  }
 }
 
 function positiveInteger(value: unknown, fallback: number): number {

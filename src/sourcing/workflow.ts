@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { PurchaseConfig } from "../config";
-import { PurchaseProviderError } from "../providers/errors";
+import { PurchaseInvalidResponse, PurchaseProviderError } from "../providers/errors";
 import { WEB_SEARCH_SCHEMA, webSearchHandler } from "../tools/web/search";
 import {
   assertExactSuccessCount,
@@ -72,11 +72,11 @@ export async function sourceProcurementItem(options: {
       });
       break;
     } catch (error) {
+      if (isTransportProviderError(error)) throw error;
       identificationError = error;
     }
   }
   if (!identification) {
-    if (identificationError instanceof PurchaseProviderError) throw identificationError;
     return failure(item, requestedCount, 0, queriesUsed, `商品识别失败：${safeError(identificationError)}`);
   }
 
@@ -115,8 +115,8 @@ export async function sourceProcurementItem(options: {
         query = candidateQuery;
         break;
       } catch (error) {
+        if (isTransportProviderError(error)) throw error;
         toolCallError = safeError(error);
-        if (error instanceof PurchaseProviderError && retry === MAX_TOOL_CALL_RETRIES - 1) throw error;
       }
     }
     if (!query) {
@@ -192,7 +192,6 @@ export async function sourceProcurementItem(options: {
   };
 
   let lastRankingError = "";
-  let lastRankingException: unknown;
   for (let attempt = 0; attempt < MAX_RANKING_ATTEMPTS; attempt += 1) {
     try {
       const ranking = await model.completeJson({
@@ -235,11 +234,10 @@ export async function sourceProcurementItem(options: {
         }),
       });
     } catch (error) {
+      if (isTransportProviderError(error)) throw error;
       lastRankingError = safeError(error);
-      lastRankingException = error;
     }
   }
-  if (lastRankingException instanceof PurchaseProviderError) throw lastRankingException;
   return failure(
     item,
     requestedCount,
@@ -260,6 +258,10 @@ function enforce1688DetailQuery(query: string): string {
 
 function normalizeQuery(query: string): string {
   return query.replace(/\s+/gu, " ").trim().toLocaleLowerCase("zh-CN");
+}
+
+function isTransportProviderError(error: unknown): error is PurchaseProviderError {
+  return error instanceof PurchaseProviderError && !(error instanceof PurchaseInvalidResponse);
 }
 
 function failure(
