@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { PurchaseConfig } from "../../src/config";
+import { OPENAI_PROVIDER } from "../../src/config";
+import { createStructuredModelClient } from "../../src/sourcing/structured-model";
+
+const config: PurchaseConfig = {
+  provider: OPENAI_PROVIDER,
+  model: "test-model",
+  requestTimeoutSeconds: 5,
+  searxngBaseUrl: "http://127.0.0.1:8888",
+  searxngTimeoutSeconds: 5,
+};
+
+describe("Responses structured model client", () => {
+  beforeEach(() => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("forces the one named function with strict arguments", async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json({
+        status: "completed",
+        output: [{ type: "function_call", call_id: "call_1", name: "web_search", arguments: "{\"query\":\"杯子\",\"limit\":20}" }],
+      });
+    });
+    const client = createStructuredModelClient(config, { fetchImpl: fetchImpl as typeof fetch });
+    await expect(client.requireToolCall({
+      instructions: "必须搜索",
+      input: [{ role: "user", content: "{}" }],
+      tool: {
+        name: "web_search",
+        description: "search",
+        parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
+      },
+    })).resolves.toEqual({ callId: "call_1", name: "web_search", arguments: { query: "杯子", limit: 20 } });
+    expect(body.tool_choice).toEqual({ type: "function", name: "web_search" });
+    expect(body.parallel_tool_calls).toBe(false);
+    expect(body.tools).toEqual([expect.objectContaining({ type: "function", name: "web_search", strict: true })]);
+  });
+
+  it.each([
+    { output: [{ type: "message", content: [{ type: "output_text", text: "不用搜索" }] }] },
+    { output: [
+      { type: "function_call", call_id: "1", name: "web_search", arguments: "{}" },
+      { type: "function_call", call_id: "2", name: "web_search", arguments: "{}" },
+    ] },
+  ])("rejects output that is not exactly one function call", async ({ output }) => {
+    const client = createStructuredModelClient(config, {
+      fetchImpl: vi.fn(async () => Response.json({ status: "completed", output })) as typeof fetch,
+    });
+    await expect(client.requireToolCall({
+      instructions: "必须搜索",
+      input: [],
+      tool: { name: "web_search", description: "search", parameters: { type: "object" } },
+    })).rejects.toThrow(/必须且只能调用一次/u);
+  });
+
+  it("rejects malformed tool arguments", async () => {
+    const client = createStructuredModelClient(config, {
+      fetchImpl: vi.fn(async () => Response.json({
+        status: "completed",
+        output: [{ type: "function_call", call_id: "1", name: "web_search", arguments: "not-json" }],
+      })) as typeof fetch,
+    });
+    await expect(client.requireToolCall({
+      instructions: "必须搜索",
+      input: [],
+      tool: { name: "web_search", description: "search", parameters: { type: "object" } },
+    })).rejects.toThrow(/不是有效 JSON/u);
+  });
+
+  it("duplicates the JSON schema in instructions and validates the parsed value", async () => {
+    let body: Record<string, unknown> = {};
+    const client = createStructuredModelClient(config, {
+      fetchImpl: vi.fn(async (_url, init) => {
+        body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "{\"name\":\"杯子\"}" }] }] });
+      }) as typeof fetch,
+    });
+    const schema = { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false };
+    await expect(client.completeJson({
+      instructions: "只返回 JSON",
+      input: [],
+      schemaName: "result",
+      schema,
+      parse: (value) => {
+        if (typeof value !== "object" || value === null || !("name" in value)) throw new Error("invalid");
+        return value;
+      },
+    })).resolves.toEqual({ name: "杯子" });
+    expect(body.instructions).toContain(JSON.stringify(schema));
+    expect(body.text).toEqual({ format: { type: "json_schema", name: "result", strict: true, schema } });
+  });
+
+  it("rejects prose-wrapped JSON", async () => {
+    const client = createStructuredModelClient(config, {
+      fetchImpl: vi.fn(async () => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "结果：{\"ok\":true}" }] }] })) as typeof fetch,
+    });
+    await expect(client.completeJson({
+      instructions: "JSON",
+      input: [],
+      schemaName: "result",
+      schema: { type: "object" },
+      parse: (value) => value,
+    })).rejects.toThrow(/不是有效 JSON/u);
+  });
+});
