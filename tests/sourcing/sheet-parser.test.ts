@@ -46,4 +46,14 @@ describe("procurement workbook parser", () => {
       ["杯子"],
     ]))).toThrow(/表头必须按固定顺序/u);
   });
+
+  it("rejects a sparse worksheet whose declared range could exhaust memory", () => {
+    const bytes = workbookBytes([
+      [...PROCUREMENT_HEADERS],
+      ["", "杯子", "", "", 1, "个", "", ""],
+    ], (sheet) => {
+      sheet["!ref"] = "A1:H100000";
+    });
+    expect(() => parseProcurementWorkbook(bytes)).toThrow(/有效范围最多 520 行/u);
+  });
 });

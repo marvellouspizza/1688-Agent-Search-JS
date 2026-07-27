@@ -21,4 +21,9 @@ describe("purchase config migration", () => {
     const environ = { [APP_HOME_ENV]: configHome({ surprise: true }) };
     expect(() => loadPurchaseConfig({ environ })).toThrow(/未知配置项：surprise/u);
   });
+
+  it("rejects malformed values instead of silently selecting defaults", () => {
+    const environ = { [APP_HOME_ENV]: configHome({ provider: 1688 }) };
+    expect(() => loadPurchaseConfig({ environ })).toThrow(/provider 必须是非空字符串/u);
+  });
 });

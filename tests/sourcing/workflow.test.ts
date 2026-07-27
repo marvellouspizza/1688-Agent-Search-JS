@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PurchaseConfig } from "../../src/config";
+import { PurchaseInvalidResponse, PurchaseProviderError } from "../../src/providers/errors";
 import type { ProcurementItem } from "../../src/sourcing/contracts";
 import type { LoadedSkill } from "../../src/sourcing/skill-loader";
 import type { StructuredModelClient } from "../../src/sourcing/structured-model";
@@ -159,5 +160,29 @@ describe("exact-count 1688 workflow", () => {
       config,
     })).rejects.toThrow(/无法连接本地 SearXNG/u);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("turns persistently malformed tool output into an item failure rather than HTTP infrastructure failure", async () => {
+    let toolCalls = 0;
+    const model = new FakeModel(["unused"]);
+    model.requireToolCall = async () => {
+      toolCalls += 1;
+      throw new PurchaseInvalidResponse("text-only output");
+    };
+    const result = await sourceProcurementItem({ item, requestedCount: 1, skills, model, config });
+    expect(result.status).toBe("failed");
+    expect(toolCalls).toBe(16);
+  });
+
+  it("surfaces a transport provider failure immediately", async () => {
+    let toolCalls = 0;
+    const model = new FakeModel(["unused"]);
+    model.requireToolCall = async () => {
+      toolCalls += 1;
+      throw new PurchaseProviderError("provider offline");
+    };
+    await expect(sourceProcurementItem({ item, requestedCount: 1, skills, model, config }))
+      .rejects.toThrow(/provider offline/u);
+    expect(toolCalls).toBe(1);
   });
 });
