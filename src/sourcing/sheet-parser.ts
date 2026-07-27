@@ -15,6 +15,8 @@ export const PROCUREMENT_HEADERS = [
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_PROCUREMENT_ITEMS = 500;
+const MAX_WORKSHEET_ROWS = MAX_PROCUREMENT_ITEMS + 20;
+const MAX_WORKSHEET_COLUMNS = 64;
 
 export function parseProcurementWorkbook(bytes: ArrayBuffer): ProcurementItem[] {
   const workbook = XLSX.read(bytes, { type: "array", cellFormula: true });
@@ -22,6 +24,7 @@ export function parseProcurementWorkbook(bytes: ArrayBuffer): ProcurementItem[] 
   if (!sheetName) throw new Error("工作簿没有工作表");
   const sheet = workbook.Sheets[sheetName];
   if (!sheet) throw new Error("无法读取第一个工作表");
+  assertSafeWorksheetRange(sheet);
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
     header: 1,
     raw: true,
@@ -59,6 +62,20 @@ export function parseProcurementWorkbook(bytes: ArrayBuffer): ProcurementItem[] 
   }
   if (items.length === 0) throw new Error("采购表没有可搜索的商品行");
   return items;
+}
+
+function assertSafeWorksheetRange(sheet: XLSX.WorkSheet): void {
+  const reference = sheet["!ref"];
+  if (!reference) return;
+  const range = XLSX.utils.decode_range(reference);
+  const rowCount = range.e.r - range.s.r + 1;
+  const columnCount = range.e.c - range.s.c + 1;
+  if (rowCount > MAX_WORKSHEET_ROWS) {
+    throw new Error(`工作表有效范围最多 ${MAX_WORKSHEET_ROWS} 行（含表头上方说明）`);
+  }
+  if (columnCount > MAX_WORKSHEET_COLUMNS) {
+    throw new Error(`工作表有效范围不能超过 ${MAX_WORKSHEET_COLUMNS} 列`);
+  }
 }
 
 function isExactHeaderRow(row: unknown[]): boolean {
