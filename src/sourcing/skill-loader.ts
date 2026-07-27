@@ -23,7 +23,8 @@ export function loadRequiredSkills(options: { readonly skillRoot?: string } = {}
   const catalog = new SkillCatalog([root]);
   return REQUIRED_SKILLS.map((name) => {
     const content = catalog.read(name, "SKILL.md");
-    const version = content.match(/^version:\s*(.+)$/mu)?.[1]?.trim();
+    const frontmatter = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u)?.[1] ?? "";
+    const version = frontmatter.match(/^version:\s*(.+)$/mu)?.[1]?.trim();
     if (!version) throw new Error(`项目 Skill 缺少 version：${name}`);
     return {
       name,

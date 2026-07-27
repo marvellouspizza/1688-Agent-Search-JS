@@ -54,10 +54,23 @@ export const SourcingItemResultSchema = z.discriminatedUnion("status", [
 ]);
 
 export const SourcingResponseSchema = z.object({
-  status: z.enum(["completed", "partial", "failed"]),
+  status: z.enum(["completed", "failed"]),
   requestedCount: z.number().int().min(REQUEST_COUNT_MIN).max(REQUEST_COUNT_MAX),
+  itemCount: z.number().int().positive(),
+  completedCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
   items: z.array(SourcingItemResultSchema).min(1),
-}).strict();
+}).strict().superRefine((value, context) => {
+  if (value.itemCount !== value.items.length) {
+    context.addIssue({ code: "custom", message: "itemCount 与 items 数量不一致" });
+  }
+  if (value.completedCount + value.failedCount !== value.itemCount) {
+    context.addIssue({ code: "custom", message: "完成数与失败数之和必须等于 itemCount" });
+  }
+  if ((value.status === "completed") !== (value.failedCount === 0)) {
+    context.addIssue({ code: "custom", message: "顶层 status 与失败数量不一致" });
+  }
+});
 
 export type ProcurementItem = z.infer<typeof ProcurementItemSchema>;
 export type ProductResult = z.infer<typeof ProductResultSchema>;

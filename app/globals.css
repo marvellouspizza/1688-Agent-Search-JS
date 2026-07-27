@@ -306,7 +306,6 @@ a { color: inherit; text-decoration: none; }
 .results-heading > p { margin: 0; color: #7890a6; font-size: 12px; }
 .status-pill { padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 750; }
 .status-pill.completed { background: rgba(51, 119, 130, 0.11); color: #2c7178; }
-.status-pill.partial { background: rgba(163, 120, 55, 0.11); color: #8b642a; }
 .status-pill.failed { background: rgba(157, 70, 85, 0.1); color: #8b4050; }
 .item-results { display: grid; gap: 16px; }
 .item-card {
@@ -335,6 +334,14 @@ a { color: inherit; text-decoration: none; }
 .product-copy small { display: block; margin-top: 5px; color: #9a7e67; font-size: 11px; }
 .item-failure { display: flex; align-items: flex-start; gap: 9px; padding: 18px 22px; color: #8b4650; font-size: 12px; line-height: 1.65; }
 .item-failure svg { flex: 0 0 auto; margin-top: 1px; }
+.audit-details { border-top: 1px solid rgba(171, 190, 213, 0.18); color: #6f8499; font-size: 11px; }
+.audit-details summary { width: fit-content; margin: 13px 22px; color: #4c6b87; font-weight: 720; cursor: pointer; }
+.audit-details > div { display: grid; gap: 8px; padding: 0 22px 18px; }
+.audit-details strong { color: #46627d; font-size: 11px; }
+.audit-details ol, .audit-details ul { display: grid; gap: 5px; margin: 0; padding-left: 20px; }
+.audit-details p { margin: 0; }
+.audit-details ul li { display: grid; gap: 3px; }
+.audit-details code { overflow-wrap: anywhere; color: #8295a9; font-size: 10px; }
 
 .spin { animation: spin 900ms linear infinite; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

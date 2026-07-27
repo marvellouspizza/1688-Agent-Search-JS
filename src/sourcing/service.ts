@@ -44,26 +44,22 @@ export async function runSourcingRequest(options: {
   const skills = loadRequiredSkills();
   const results = [];
   for (const item of options.items) {
-    try {
-      results.push(await sourceProcurementItem({
-        item,
-        requestedCount: options.requestedCount,
-        skills,
-        model,
-        config,
-      }));
-    } catch (error) {
-      results.push({
-        status: "failed" as const,
-        item,
-        requestedCount: options.requestedCount,
-        foundCount: 0,
-        queriesUsed: [],
-        reason: error instanceof Error ? error.message.slice(0, 700) : String(error).slice(0, 700),
-      });
-    }
+    results.push(await sourceProcurementItem({
+      item,
+      requestedCount: options.requestedCount,
+      skills,
+      model,
+      config,
+    }));
   }
-  const completeCount = results.filter((result) => result.status === "completed").length;
-  const status = completeCount === results.length ? "completed" : completeCount === 0 ? "failed" : "partial";
-  return SourcingResponseSchema.parse({ status, requestedCount: options.requestedCount, items: results });
+  const completedCount = results.filter((result) => result.status === "completed").length;
+  const failedCount = results.length - completedCount;
+  return SourcingResponseSchema.parse({
+    status: failedCount === 0 ? "completed" : "failed",
+    requestedCount: options.requestedCount,
+    itemCount: results.length,
+    completedCount,
+    failedCount,
+    items: results,
+  });
 }

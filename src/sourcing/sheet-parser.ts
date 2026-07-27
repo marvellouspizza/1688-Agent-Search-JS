@@ -17,7 +17,7 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_PROCUREMENT_ITEMS = 500;
 
 export function parseProcurementWorkbook(bytes: ArrayBuffer): ProcurementItem[] {
-  const workbook = XLSX.read(bytes, { type: "array", cellFormula: false });
+  const workbook = XLSX.read(bytes, { type: "array", cellFormula: true });
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) throw new Error("工作簿没有工作表");
   const sheet = workbook.Sheets[sheetName];
@@ -50,7 +50,7 @@ export function parseProcurementWorkbook(bytes: ArrayBuffer): ProcurementItem[] 
       brand: textCell(row[3]),
       quantity: quantityCell(row[4]),
       unit: textCell(row[5]),
-      notes: isDispimg(row[6]) ? "" : textCell(row[6]),
+      notes: isDispimgCell(sheet, index, 6) || isDispimg(row[6]) ? "" : textCell(row[6]),
       deliveryAddress: textCell(row[7]),
     }));
     if (items.length > MAX_PROCUREMENT_ITEMS) {
@@ -83,4 +83,10 @@ function isBlankCell(value: unknown): boolean {
 
 function isDispimg(value: unknown): boolean {
   return /^=?\s*(?:_xlfn\.)?DISPIMG\s*\(/iu.test(textCell(value));
+}
+
+function isDispimgCell(sheet: XLSX.WorkSheet, rowIndex: number, columnIndex: number): boolean {
+  const address = XLSX.utils.encode_cell({ r: rowIndex, c: columnIndex });
+  const formula = sheet[address]?.f;
+  return typeof formula === "string" && /^(?:_xlfn\.)?DISPIMG\s*\(/iu.test(formula.trim());
 }

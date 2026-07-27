@@ -55,6 +55,8 @@ export function loadPurchaseConfig(options: {
     }
   }
 
+  assertSupportedConfigKeys(raw);
+
   const providerValue = environ[PROVIDER_ENV]?.trim() || stringValue(raw.provider) || DEFAULT_PROVIDER;
   if (!(SUPPORTED_PROVIDERS as readonly string[]).includes(providerValue)) {
     throw new PurchaseConfigError(`不支持的模型供应商：${providerValue}`);
@@ -66,6 +68,31 @@ export function loadPurchaseConfig(options: {
   const searxngBaseUrl = stringValue(raw.searxng_base_url) || DEFAULT_CONFIG.searxngBaseUrl;
 
   return { provider, model, requestTimeoutSeconds, searxngBaseUrl, searxngTimeoutSeconds };
+}
+
+const SUPPORTED_CONFIG_KEYS = new Set([
+  "provider",
+  "model",
+  "request_timeout_seconds",
+  "searxng_base_url",
+  "searxng_timeout_seconds",
+]);
+
+const REMOVED_CONFIG_KEYS = new Set([
+  "openai_runtime",
+  "database_path",
+  "max_context_characters",
+  "max_iterations",
+  "codex_app_server",
+]);
+
+function assertSupportedConfigKeys(raw: Record<string, unknown>): void {
+  const removed = Object.keys(raw).filter((key) => REMOVED_CONFIG_KEYS.has(key)).sort();
+  if (removed.length > 0) {
+    throw new PurchaseConfigError(`旧配置项已移除：${removed.join(", ")}；请从 config.json 删除后重试`);
+  }
+  const unknown = Object.keys(raw).filter((key) => !SUPPORTED_CONFIG_KEYS.has(key)).sort();
+  if (unknown.length > 0) throw new PurchaseConfigError(`配置包含未知配置项：${unknown.join(", ")}`);
 }
 
 function positiveInteger(value: unknown, fallback: number): number {

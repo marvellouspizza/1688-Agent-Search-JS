@@ -55,7 +55,11 @@ class ResponsesStructuredModelClient implements StructuredModelClient {
   }): Promise<T> {
     const response = await this.request({
       model: this.config.model,
-      instructions: options.instructions,
+      instructions: [
+        options.instructions,
+        "必须只返回符合下列 JSON Schema 的 JSON，不得包含 Markdown 代码块、解释或额外字段：",
+        JSON.stringify(options.schema),
+      ].join("\n\n"),
       input: options.input,
       store: false,
       stream: false,

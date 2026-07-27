@@ -15,17 +15,16 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import type { SourcingResponse } from "../src/sourcing/contracts";
 
 interface RecentTask {
   readonly label: string;
   readonly createdAt: string;
-  readonly status: "completed" | "partial" | "failed";
+  readonly status: "completed" | "failed";
 }
 
-const RECENT_STORAGE_KEY = "as1688.recent-tasks";
 const SEARCH_EXAMPLES = [
   "不锈钢保温杯 500ml 带提手",
   "蓝牙耳机 主动降噪",
@@ -45,15 +44,6 @@ export default function HomePage() {
   const [recentTasks, setRecentTasks] = useState<RecentTask[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(RECENT_STORAGE_KEY);
-      if (stored) setRecentTasks(JSON.parse(stored) as RecentTask[]);
-    } catch {
-      localStorage.removeItem(RECENT_STORAGE_KEY);
-    }
-  }, []);
 
   const hasInput = Boolean(query.trim() || file);
 
@@ -89,9 +79,7 @@ export default function HomePage() {
 
   function rememberTask(task: RecentTask) {
     setRecentTasks((current) => {
-      const next = [task, ...current.filter((item) => item.label !== task.label)].slice(0, 8);
-      localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
-      return next;
+      return [task, ...current.filter((item) => item.label !== task.label)].slice(0, 8);
     });
   }
 
@@ -117,9 +105,9 @@ export default function HomePage() {
             <span className="brand-mark"><SpinnerBall size={27} weight="fill" /></span>
             <span>采购智能体</span>
           </a>
-          <button className="icon-button" type="button" aria-label="收起侧栏"><SidebarSimple size={20} /></button>
+          <button className="icon-button" type="button" aria-label="收起侧栏" disabled={submitting}><SidebarSimple size={20} /></button>
         </div>
-        <button className="new-task-button" type="button" onClick={reset}>
+        <button className="new-task-button" type="button" onClick={reset} disabled={submitting}>
           <Plus size={17} weight="bold" />
           新建采购
         </button>
@@ -127,13 +115,13 @@ export default function HomePage() {
         <div className="history">
           <p className="history-title">{recentTasks.length > 0 ? "最近任务" : "搜索示例"}</p>
           {recentTasks.length > 0 ? recentTasks.map((task) => (
-            <button className="history-item" type="button" key={`${task.label}-${task.createdAt}`}>
+            <button className="history-item" type="button" key={`${task.label}-${task.createdAt}`} disabled={submitting}>
               <span>{task.label}</span>
               <small>{task.createdAt}</small>
             </button>
           )) : (
             SEARCH_EXAMPLES.map((example) => (
-              <button className="history-item example" type="button" key={example} onClick={() => { setQuery(example); setFile(null); }}>
+              <button className="history-item example" type="button" key={example} disabled={submitting} onClick={() => { setQuery(example); setFile(null); }}>
                 <span>{example}</span>
                 <small>点击填入搜索框</small>
               </button>
@@ -150,7 +138,7 @@ export default function HomePage() {
       <main className={`main-canvas${result ? " has-results" : ""}`} id="top">
         <header className="topbar">
           <div className="topbar-center">
-            <button className="nav-link" type="button" onClick={() => setHelpOpen((open) => !open)}>
+            <button className="nav-link" type="button" disabled={submitting} onClick={() => setHelpOpen((open) => !open)}>
               使用说明 <CaretDown size={14} weight="bold" />
             </button>
             <a className="nav-link" href="/api/template">
@@ -158,12 +146,12 @@ export default function HomePage() {
             </a>
           </div>
           <div className="topbar-actions">
-            <button className="plain-action" type="button" onClick={() => setHelpOpen((open) => !open)}>帮助</button>
-            <button className="settings-button" type="button" onClick={() => setHelpOpen((open) => !open)}>设置</button>
+            <button className="plain-action" type="button" disabled={submitting} onClick={() => setHelpOpen((open) => !open)}>帮助</button>
+            <button className="settings-button" type="button" disabled={submitting} onClick={() => setHelpOpen((open) => !open)}>设置</button>
           </div>
           {helpOpen ? (
             <div className="help-popover" role="dialog" aria-label="使用说明">
-              <button type="button" aria-label="关闭" onClick={() => setHelpOpen(false)}><X size={16} /></button>
+              <button type="button" aria-label="关闭" disabled={submitting} onClick={() => setHelpOpen(false)}><X size={16} /></button>
               <strong>两种方式，结果规则相同</strong>
               <p>输入“搜索 商品名称”，或上传固定 8 列表头的采购表。每个商品必须返回你指定数量的不同 1688 商品详情链接，否则明确标记失败。</p>
             </div>
@@ -182,25 +170,27 @@ export default function HomePage() {
                 <div className="selected-file">
                   <FileXls size={24} weight="duotone" />
                   <span>{file.name}</span>
-                  <button type="button" aria-label="移除采购表" onClick={() => chooseFile(null)}><X size={16} /></button>
+                  <button type="button" aria-label="移除采购表" disabled={submitting} onClick={() => chooseFile(null)}><X size={16} /></button>
                 </div>
               ) : (
                 <textarea
                   aria-label="商品搜索需求"
                   value={query}
+                  disabled={submitting}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="输入商品名称，或上传采购表…"
+                  maxLength={500}
                   rows={2}
                 />
               )}
 
               <div className="composer-toolbar">
                 <div className="input-actions">
-                  <button className="mode-button active" type="button" onClick={() => { setFile(null); fileInputRef.current?.focus(); }}>
+                  <button className="mode-button active" type="button" disabled={submitting} onClick={() => { setFile(null); fileInputRef.current?.focus(); }}>
                     <MagnifyingGlass size={18} weight="bold" />
                     搜索商品
                   </button>
-                  <button className="mode-button upload" type="button" onClick={() => fileInputRef.current?.click()}>
+                  <button className="mode-button upload" type="button" disabled={submitting} onClick={() => fileInputRef.current?.click()}>
                     <UploadSimple size={18} weight="bold" />
                     上传采购表
                   </button>
@@ -208,6 +198,7 @@ export default function HomePage() {
                     ref={fileInputRef}
                     hidden
                     type="file"
+                    disabled={submitting}
                     accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                     onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
                   />
@@ -216,7 +207,7 @@ export default function HomePage() {
                 <div className="submit-actions">
                   <label className="count-control" title="每个商品需要返回的链接数">
                     <span className="sr-only">商品链接数量</span>
-                    <select value={requestedCount} onChange={(event) => setRequestedCount(Number(event.target.value))}>
+                    <select value={requestedCount} disabled={submitting} onChange={(event) => setRequestedCount(Number(event.target.value))}>
                       {Array.from({ length: 20 }, (_, index) => index + 1).map((count) => (
                         <option value={count} key={count}>{count}</option>
                       ))}
@@ -261,7 +252,7 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
           <span className={`status-pill ${result.status}`}>{statusText(result.status)}</span>
           <h2>采购搜索结果</h2>
         </div>
-        <p>每个成功条目均为 {result.requestedCount} 个唯一商品链接</p>
+        <p>{result.completedCount} 项完成 · {result.failedCount} 项失败 · 每个成功条目均为 {result.requestedCount} 个唯一商品链接</p>
       </div>
 
       <div className="item-results">
@@ -295,6 +286,24 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
                 ))}
               </ol>
             )}
+
+            <details className="audit-details">
+              <summary>执行审计</summary>
+              <div>
+                <strong>实际搜索词</strong>
+                {item.queriesUsed.length > 0 ? (
+                  <ol>{item.queriesUsed.map((query) => <li key={query}>{query}</li>)}</ol>
+                ) : <p>尚未执行有效搜索</p>}
+                {item.status === "completed" ? (
+                  <>
+                    <strong>强制读取的 Skill</strong>
+                    <ul>{item.skillAudit.map((skill) => (
+                      <li key={skill.name}><span>{skill.name} v{skill.version}</span><code>{skill.sha256}</code></li>
+                    ))}</ul>
+                  </>
+                ) : null}
+              </div>
+            </details>
           </article>
         ))}
       </div>
@@ -303,7 +312,7 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
 }
 
 function statusText(status: SourcingResponse["status"]): string {
-  return status === "completed" ? "全部完成" : status === "partial" ? "部分完成" : "未达到要求";
+  return status === "completed" ? "全部完成" : "未达到要求";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -311,5 +320,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isSourcingResponse(value: unknown): value is SourcingResponse {
-  return isRecord(value) && Array.isArray(value.items) && typeof value.status === "string" && typeof value.requestedCount === "number";
+  return isRecord(value)
+    && Array.isArray(value.items)
+    && (value.status === "completed" || value.status === "failed")
+    && typeof value.requestedCount === "number"
+    && typeof value.itemCount === "number"
+    && typeof value.completedCount === "number"
+    && typeof value.failedCount === "number";
 }
