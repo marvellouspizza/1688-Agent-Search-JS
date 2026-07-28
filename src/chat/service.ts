@@ -15,6 +15,9 @@ const CHAT_INSTRUCTIONS = [
   "用自然、简洁的中文回复；缺少采购条件时可以提出一两个最关键的问题。",
 ].join("\n");
 
+const FORBIDDEN_1688_URL = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*1688\.com(?:\/[^\s<>"'）)]*)?/iu;
+const SEARCH_HANDOFF_REPLY = "普通聊天不能返回或验证 1688 商品链接。需要真实链接，请输入“搜索 商品名称”、选择“搜索商品”，或上传采购表。";
+
 export async function runChatRequest(options: {
   readonly messages: readonly ChatMessage[];
   readonly config?: PurchaseConfig;
@@ -23,9 +26,10 @@ export async function runChatRequest(options: {
   const request = ChatRequestSchema.parse({ messages: options.messages });
   const config = options.config ?? loadPurchaseConfig();
   const model = options.model ?? createResponsesModelClient(config);
-  const reply = await model.completeText({
+  const modelReply = await model.completeText({
     instructions: CHAT_INSTRUCTIONS,
     input: request.messages.map((message) => ({ role: message.role, content: message.content })),
   });
+  const reply = FORBIDDEN_1688_URL.test(modelReply) ? SEARCH_HANDOFF_REPLY : modelReply;
   return ChatResponseSchema.parse({ reply });
 }

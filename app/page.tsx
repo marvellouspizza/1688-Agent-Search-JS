@@ -388,7 +388,7 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
 }
 
 function isSearchCommand(value: string): boolean {
-  return /^\s*搜索(?:一下)?\s*\S/u.test(value);
+  return /^\s*搜索/u.test(value);
 }
 
 function boundChatHistory(messages: ChatMessage[]): ChatMessage[] {

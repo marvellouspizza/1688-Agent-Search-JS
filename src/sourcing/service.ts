@@ -12,7 +12,7 @@ import { loadRequiredSkills } from "./skill-loader";
 import { sourceProcurementItem } from "./workflow";
 
 export function procurementItemFromQuery(query: string): ProcurementItem {
-  const name = query.replace(/^\s*搜索\s*/u, "").trim();
+  const name = query.replace(/^\s*搜索(?:一下)?\s*/u, "").trim();
   if (!name) throw new Error("请输入要搜索的商品名称");
   return ProcurementItemSchema.parse({
     sourceRow: null,

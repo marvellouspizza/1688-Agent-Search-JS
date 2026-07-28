@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CHAT_MESSAGE_MAX_CHARACTERS = 4_000;
-export const CHAT_REPLY_MAX_CHARACTERS = 12_000;
+export const CHAT_REPLY_MAX_CHARACTERS = CHAT_MESSAGE_MAX_CHARACTERS;
 export const CHAT_MAX_MESSAGES = 24;
 export const CHAT_MAX_TOTAL_CHARACTERS = 40_000;
 
