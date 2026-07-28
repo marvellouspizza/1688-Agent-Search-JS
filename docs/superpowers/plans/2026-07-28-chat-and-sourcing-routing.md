@@ -106,7 +106,7 @@ The assistant may converse normally and help clarify product names, specificatio
 
 Reject cross-site requests, non-JSON bodies, bodies over 64 KiB, invalid role order, missing final user messages, too many messages, and excessive total content. Return HTTP 200 `{ reply }`, HTTP 400 for request validation, HTTP 413 for size limits, and HTTP 503 for provider failures.
 
-- [ ] **Step 3: Test request boundaries on the test branch**
+- [x] **Step 3: Test request boundaries on the test branch**
 
 Cover same-origin success, cross-origin rejection, oversized request, invalid roles, provider failure, `store: false`, no tools, and assistant output parsing.
 
@@ -131,7 +131,7 @@ For chat, append the user message to in-memory history and POST JSON to `/api/ch
 
 Show user/assistant bubbles below the composer, keep the existing search result panel unchanged, clear page-memory history on `新建采购`, and show mode-specific progress/error/helper copy. Do not persist messages.
 
-- [ ] **Step 4: Verify responsive behavior**
+- [x] **Step 4: Verify responsive behavior**
 
 At desktop and mobile widths, mode pills, upload, count control, composer, bubbles, search results, and error states must not overflow or overlap.
 
@@ -152,7 +152,7 @@ Explain that chat is conversational and does not search; search mode, `搜索 �
 
 Run `npm run typecheck`, `npm run build`, and `npm audit --omit=dev --registry=https://registry.npmjs.org`. Expected: all exit 0 and audit reports 0 vulnerabilities.
 
-- [ ] **Step 3: Update and run the dedicated test branch**
+- [x] **Step 3: Update and run the dedicated test branch**
 
 Merge the latest production commit into `agent/1688-web-sourcing-tests`, add test-only files there, then run `npm run typecheck`, `npm test`, and `npm run build`. Tests must cover ordinary `你好` chat, selected search mode, `搜索 …` auto-routing, and workbook routing.
 

@@ -261,6 +261,9 @@ class ResponsesModelClientImpl implements ResponsesModelClient {
         throw new PurchaseInvalidResponse("Codex Responses 没有返回有效 JSON", { cause: error });
       }
       if (!isRecord(payload)) throw new PurchaseInvalidResponse("Codex Responses 顶层格式无效");
+      if (payload.status !== undefined && payload.status !== "completed") {
+        throw new PurchaseInvalidResponse("Codex Responses 未成功完成");
+      }
       return payload;
     }
     return parseCodexSse(text);
