@@ -126,6 +126,23 @@ describe("chat and sourcing page routing", () => {
     expect(submittedForm?.get("query")).toBe("搜索 蓝牙耳机");
   });
 
+  it("routes even a bare 搜索 prefix to sourcing for deterministic validation", async () => {
+    const user = userEvent.setup();
+    let requestUrl = "";
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      requestUrl = String(input);
+      return Response.json({ error: "请输入要搜索的商品名称" }, { status: 400 });
+    }));
+
+    render(<HomePage />);
+    await user.type(screen.getByRole("textbox", { name: "采购对话或商品搜索" }), "搜索");
+    expect(screen.getByRole("combobox", { name: "商品链接数量" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "开始搜索" }));
+
+    expect(await screen.findByText("请输入要搜索的商品名称")).toBeTruthy();
+    expect(requestUrl).toBe("/api/sourcing");
+  });
+
   it("always routes an uploaded procurement workbook to sourcing", async () => {
     const user = userEvent.setup();
     let requestUrl = "";

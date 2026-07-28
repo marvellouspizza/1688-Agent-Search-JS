@@ -44,6 +44,6 @@ describe("chat contracts", () => {
   it("accepts only a non-empty bounded reply", () => {
     expect(ChatResponseSchema.parse({ reply: "可以，我们先确认规格。" })).toEqual({ reply: "可以，我们先确认规格。" });
     expect(() => ChatResponseSchema.parse({ reply: "" })).toThrow();
-    expect(() => ChatResponseSchema.parse({ reply: "x".repeat(12_001) })).toThrow();
+    expect(() => ChatResponseSchema.parse({ reply: "x".repeat(4_001) })).toThrow();
   });
 });

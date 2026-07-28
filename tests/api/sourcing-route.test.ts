@@ -81,7 +81,7 @@ describe("POST /api/sourcing", () => {
   it("maps exact text success to HTTP 200", async () => {
     runSourcingRequestMock.mockResolvedValue(response("completed"));
     const form = new FormData();
-    form.set("query", "搜索 不锈钢保温杯");
+    form.set("query", "搜索一下 不锈钢保温杯");
     form.set("requestedCount", "1");
     const result = await POST(requestWith(form));
     expect(result.status).toBe(200);

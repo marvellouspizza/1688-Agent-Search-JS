@@ -160,4 +160,16 @@ describe("Responses model client", () => {
     expect(body).not.toHaveProperty("tool_choice");
     expect(body).not.toHaveProperty("parallel_tool_calls");
   });
+
+  it("rejects an incomplete Codex JSON compatibility response", async () => {
+    const codexConfig: PurchaseConfig = { ...config, provider: CODEX_PROVIDER };
+    const client = createResponsesModelClient(codexConfig, {
+      fetchImpl: vi.fn(async () => Response.json({
+        status: "incomplete",
+        output: [{ type: "message", content: [{ type: "output_text", text: "partial" }] }],
+      })) as typeof fetch,
+    });
+    await expect(client.completeText({ instructions: "聊天", input: [{ role: "user", content: "你好" }] }))
+      .rejects.toThrow(/未成功完成/u);
+  });
 });
