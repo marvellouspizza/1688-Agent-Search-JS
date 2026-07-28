@@ -1,86 +1,74 @@
-# 1688 Agent Search
+# 1688 商品链接助手
 
-面向 1688 智能采购项目的 TypeScript/Node.js 终端 Agent。默认运行时与
-Hermes 一样由项目自己执行连续工具调用；不会为了模型请求启动 Codex
-app-server：
+这是一个专属的 1688 采购智能体：既能正常聊天和梳理采购需求，也能在明确触发时执行严格的 1688 商品链接搜索。前端使用 Next.js + React，服务端使用 Node.js；没有后端数据库。
 
-```text
-启动 as1688
-→ 读取非秘密配置
-→ 选择或解析模型供应商
-→ 读取供应商凭证
-→ 获取并选择模型
-→ 创建 Agent 与 Session
-→ 组装上下文
-→ 直接请求模型 Responses 后端
-→ 模型按任务调用项目 Skill、Web 或 Browser 工具
-→ 项目执行工具并把结果回传给模型，直到模型给出最终答复
-→ 接收并显示流式回复
-→ 保存会话
-→ 等待下一次输入
-```
+同一个输入框支持三种用法：
 
-## 支持的模型供应商
+- 默认“正常聊天”：不调用搜索工具，可多轮讨论商品名称、规格、材质、数量单位和验收条件。
+- 选择“搜索商品”或输入“搜索 商品名称”：进入强制 1688 搜索流程。
+- 上传固定表头的 `.xlsx` / `.xls` 采购表：无条件进入强制 1688 搜索流程。
 
-### Local Codex / ChatGPT
-
-复用本机 Codex 的 ChatGPT 登录。模型目录和普通对话都直接访问 Codex
-Responses 后端，不会创建 Codex App Task。选择这个供应商时才需要：
-
-- Codex CLI
-- `codex login` 使用 ChatGPT 登录
-
-默认配置为 `openai_runtime: auto`。如需像 Hermes 的可选路线一样把整个
-Session 交给 Codex app-server，可在会话中执行：
+每个被触发的采购搜索商品都会经过同一条受控流程：
 
 ```text
-/codex-runtime on
+识别输入
+→ 程序强制读取两个项目 Skill，并记录版本与 SHA-256
+→ 模型输出严格 JSON 的商品识别结果
+→ 程序只暴露 web_search，并用指定 tool_choice 强制模型调用
+→ 执行现有 SearXNG 搜索工具
+→ 只接收 detail.1688.com/offer/<数字>.html
+→ 程序规范化、去重并绑定搜索来源
+→ 模型只能从候选 ID 中排序和解释
+→ 程序校验最终结构和精确数量
 ```
 
-该设置从下一次新建 Session 生效，并会创建可在 Codex App 中看到的持久
-Codex Task。切回项目自有工具循环：
+如果要求 20 个链接，成功结果就必须包含 20 个不同、可追溯到搜索工具结果的 1688 商品详情链接。达到搜索上限后仍不足 20 个，会明确失败，不会用店铺页、搜索页或其他平台链接凑数。
+
+## 运行
+
+要求 Node.js 24 或更高版本。
+
+```bash
+npm ci
+npm run dev
+```
+
+打开 [http://localhost:3000](http://localhost:3000)。生产构建使用：
+
+```bash
+npm run typecheck
+npm run build
+npm start
+```
+
+## 模型凭证
+
+默认复用本机 Codex 的 ChatGPT 登录，并调用 Codex Responses 后端：
+
+```bash
+codex login
+```
+
+默认模型是 `gpt-5.6-sol`。也可切换到 OpenAI API：
+
+```bash
+export AGENT_SEARCH_1688_PROVIDER=openai-api
+export AGENT_SEARCH_1688_MODEL=gpt-5.6
+export OPENAI_API_KEY=...
+npm run dev
+```
+
+网页不会显示或保存 API Key；OpenAI API 模式只从服务端环境变量读取。对话历史只由当前页面携带，服务端请求使用 `store: false`。
+
+## 搜索后端
+
+`web_search` 的实现和搜索能力保持不变，默认连接本机 SearXNG：
 
 ```text
-/codex-runtime auto
+http://127.0.0.1:8888
 ```
 
-### OpenAI API
-
-使用用户自己的 OpenAI API Key。这个供应商不需要安装 Codex。
-
-- 通过 `GET /v1/models` 读取当前账号的文本模型。
-- 通过 Responses API 请求模型。
-- 通过 SSE 接收 `response.output_text.delta` 流式文字。
-- 请求不提供任何工具，并拒绝非文字工具输出项。
-
-在 macOS 上，API Key 保存到系统钥匙串；在非 macOS 系统或没有钥匙串
-工具时，保存到权限为 `0600` 的 `~/.1688-agent-search/credentials.json`。
-钥匙串更新或删除失败时会明确报错，不会静默改用另一份旧凭证。
-API Key 不会写入普通 `config.json` 或 SQLite 会话库。
-
-## 项目 Skill、Web 与 Browser
-
-默认 `auto` Runtime 由项目把 `skills_list`、`skill_view`、`web_search`、
-`web_extract` 和 `browser_*` 定义直接交给模型，并执行连续 function call
-循环。项目 Skill 来自安装目录中的独立 `skills/`，不依赖 Codex App 的
-全局 Skill。
-
-显式启用 `codex_app_server` 时，行为与 Hermes 的可选 Runtime 一致：Codex
-app-server 接管该 Session 的工具循环，并通过 `1688-tools` MCP 回调访问上述
-项目工具；Codex 自身已有的 Skill、Plugin、Browser 和 MCP 也由 Codex 自己
-管理，不再由项目逐项禁用。
-
-`web_search` 的索引后端是本地 SearXNG：
-
-默认连接地址为 `http://127.0.0.1:8888`。若 SearXNG 运行在 OrbStack，须把
-容器端口发布到 macOS 宿主机，例如：
-
-```yaml
-ports:
-  - "127.0.0.1:8888:8080"
-```
-
-并在 SearXNG 的 `settings.yml` 中允许 JSON：
+SearXNG 必须允许 JSON 输出：
 
 ```yaml
 search:
@@ -89,196 +77,77 @@ search:
     - json
 ```
 
-可在 `~/.1688-agent-search/config.json` 配置非秘密连接信息：
+非秘密配置可放在 `~/.1688-agent-search/config.json`：
 
 ```json
 {
+  "provider": "local-codex-chatgpt",
+  "model": "gpt-5.6-sol",
+  "request_timeout_seconds": 300,
   "searxng_base_url": "http://127.0.0.1:8888",
-  "searxng_timeout_seconds": 30,
-  "max_iterations": 500
+  "searxng_timeout_seconds": 30
 }
 ```
 
-`max_iterations` 与 Hermes 一致，限制单轮对话中的模型/工具迭代次数；达到
-上限时会关闭工具并让模型根据已经取得的结果给出最终总结，不会直接把整轮标记为失败。
+项目 Skill 默认从仓库的 `skills/` 读取；部署时可用 `AGENT_SEARCH_1688_SKILL_ROOT` 指定目录。缺少任意必读 Skill、版本或文件内容时，请求会失败。
 
-SearXNG 仅提供搜索索引。查找 1688 商家时，程序会提供候选页面链接和搜索摘要，
-不会把结果表述为库存、价格、发票或商家身份已核验。
+## 采购表格式
 
-## SOUL.md
+只读取第一个工作表，并在前 20 行中寻找以下 8 个按固定顺序排列的表头：
 
-SOUL 是每轮发送给模型的稳定身份与行为偏好。和 Hermes 一样，本项目每个
-实例只使用一个全局文件：
+| 发票种类 | 名称 | 规格型号 | 品牌 | 数量 | 单位 | 备注/附件 | 收货地址 |
+|---|---|---|---|---|---|---|---|
 
-```text
-~/.1688-agent-search/SOUL.md
-```
+规则：
 
-首次启动时若文件不存在，程序会创建采购版初始内容。之后直接编辑或替换这一个
-文件即可切换身份；新 Session 会读取更新后的内容。不要同时加载多个 SOUL，避免
-角色和规则冲突。
+- 表头上方可以有标题和说明行。
+- `名称` 不能为空。
+- H 列之后不允许出现额外内容。
+- `DISPIMG` 附件公式会忽略，不作为搜索文字。
+- 单文件最大 10 MiB，最多 500 个有内容的商品行。
+- 网页右上角“表格模板”可直接下载标准模板。
 
-## 安装
+## 边界
 
-支持 macOS 和 Linux，需要 Node.js 24 或更高版本以及 npm。
+- 只输出 1688 商品详情链接，不获取商家联系方式或店铺主页。
+- 不使用 Playwright、网页抓取或登录态浏览器采集 1688 信息。
+- 搜索索引不能证明实时库存、价格、发票能力或商品规格已由商家确认；未能从标题/摘要确认的内容会放入 `missingOrUnclear`。
+- 普通聊天不会调用搜索工具，也不得声称已经搜索 1688；需要真实商品链接时应切换搜索模式、输入“搜索 商品”，或上传采购表。
+- 服务端不保存对话、任务、采购表或结果。当前对话和左侧最近搜索仅存在于页面内存，刷新后即清空。
 
-直接在线安装：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/marvellouspizza/1688-Agent-Search/main/install.sh | sh
-```
-
-安装一次后，在任意目录输入 `as1688` 即可启动。
-
-如果已经下载或克隆了项目，也可以在项目目录安装：
-
-```bash
-sh install.sh
-```
-
-安装器会：
-
-1. 检查 Node.js 和 npm 版本。
-2. 在临时目录安装锁定依赖并编译 TypeScript。
-3. 安装编译产物、生产依赖和项目 Skill 到 `~/.local/share/as1688`。
-4. 创建全局命令 `~/.local/bin/as1688`。
-5. 必要时把 `~/.local/bin` 加入终端 `PATH`。
-
-安装路径不包含下载目录和用户名硬编码。安装完成后，原下载目录可以移动。
-
-浏览器工具首次使用前需要安装 Chromium：
-
-```bash
-npm exec --prefix ~/.local/share/as1688 -- playwright install chromium
-```
-
-如果安装器提示更新了 `PATH`，重新打开一次终端即可。
-
-卸载程序但保留配置和会话：
-
-```bash
-sh ~/.local/share/as1688/uninstall.sh
-```
-
-## 首次启动
-
-在任意目录运行：
-
-```bash
-as1688
-```
-
-如果还没有配置，会依次显示：
+## 代码结构
 
 ```text
-选择供应商
-→ 配置该供应商的登录或 API Key
-→ 读取该供应商的模型目录
-→ 选择默认模型
-→ 进入聊天
+app/
+├── page.tsx                  对话式采购界面
+├── globals.css              视觉样式与响应式布局
+└── api/
+    ├── chat/route.ts         无状态普通对话接口
+    ├── sourcing/route.ts     文本/表格采购接口
+    └── template/route.ts     标准采购表模板
+
+src/chat/
+├── contracts.ts             有界多轮消息契约
+└── service.ts               采购对话提示词与模型调用
+
+src/providers/
+└── responses-model.ts       文本、严格 JSON 与强制命名工具调用
+
+src/sourcing/
+├── contracts.ts             Zod 输入输出契约与精确数量校验
+├── sheet-parser.ts          固定表头解析
+├── skill-loader.ts          必读 Skill 与版本/哈希审计
+├── product-url.ts           1688 商品 URL 规范化与来源 ID
+├── workflow.ts              搜索、续跑、排序和失败状态机
+└── service.ts               多采购项编排
 ```
 
-## 常用命令
+## Hermes 一致性说明
 
-直接聊天：
+仓库保留 Hermes 的“Skill 指导 + 模型工具调用 + 程序执行工具 + 程序继续编排”基本分层，并使用 Responses API 的标准函数工具结构。
 
-```bash
-as1688
-```
-
-选择或切换供应商，并为新供应商选择模型：
-
-```bash
-as1688 provider
-as1688 provider --list
-as1688 provider --status
-as1688 provider --update-key
-as1688 provider --delete-key
-```
-
-`--update-key` 会先用新 Key 读取模型目录，验证成功后才覆盖旧 Key。
-如果 Key 来自 `OPENAI_API_KEY` 环境变量，请先修改或取消该环境变量。
-
-选择当前供应商的模型：
-
-```bash
-as1688 model
-as1688 model --list
-as1688 model --status
-```
-
-单次提问或恢复 Session：
-
-```bash
-as1688 chat -q "你好"
-as1688 sessions
-as1688 chat --session session_xxx
-```
-
-会话内命令：
-
-```text
-/model
-/model MODEL
-/session
-/stop
-/help
-/quit
-```
-
-模型生成时按 `Ctrl+C` 会中止请求，未完成回复不会保存为成功消息。
-等待用户输入时按 `Ctrl+C` 会直接退出 CLI。
-
-## 配置和会话
-
-```text
-~/.1688-agent-search/config.json       非秘密配置
-~/.1688-agent-search/credentials.json  钥匙串不可用时的凭证文件
-~/.1688-agent-search/sessions.db        SQLite 会话数据库
-```
-
-配置优先级保持为：CLI 参数 → 配置文件 → 环境变量 → Provider 默认值。
-OpenAI API Key 也可以只通过 `OPENAI_API_KEY` 环境变量提供。
-
-## 代码阅读顺序
-
-1. `src/cli.ts`：供应商、模型和终端交互。
-2. `src/runtime.ts`：统一 Agent 状态机与连续工具循环。
-3. `src/providers/`：Provider 解析和模型适配器。
-   - `codex-responses.ts`：默认的直连 Codex Responses 适配器。
-   - `codex-app-server.ts`：可选 Codex app-server 适配器。
-   - `openai.ts`：OpenAI Responses API 适配器。
-4. `src/credentials.ts`：API Key 安全存取。
-5. `src/session-store.ts`：SQLite Session 和事务。
-6. `src/models.ts`：统一消息与结果结构。
-7. `src/prompt-builder.ts`：三层上下文。
-8. `src/codex-runtime.ts`：可选 app-server 切换和 MCP 注册。
-9. `src/tools/`：工具注册表、MCP Server 与网页搜索后端。
-
-工具目录按能力分类：
-
-```text
-tools/
-├── registry.ts       工具注册与调度
-├── mcp-server.ts     app-server 可选路线使用的 stdio MCP 适配器
-├── browser/          项目受控浏览器工具
-└── web/              web_search 与 web_extract
-```
-
-稳定核心入口仍然是：
-
-```typescript
-PurchaseAgentRuntime.chat(userInput, sessionId)
-```
+普通聊天重新采用 Hermes 的“用户消息 + 对话历史 → 助手最终回复”行为；对话历史只保存在页面内存。项目仍明确偏离通用 Hermes Agent：程序确定性地把搜索模式、`搜索 …` 指令和采购表路由到专属 1688 状态机，并在其中强制 Skill、工具调用和精确数量校验。具体评估见 `docs/superpowers/plans/2026-07-28-chat-and-sourcing-routing.md`。
 
 ## 测试分支
 
-为了让生产修改分支保持精简，完整测试套件保存在对应的独立测试分支。
-本次 TypeScript 迁移的测试分支为 `agent/python-to-js-tests`：
-
-```bash
-git switch agent/python-to-js-tests
-npm ci
-npm run build
-node --test tests/*.test.ts
-```
+仓库规则要求测试代码与生产分支分离。本功能的测试保存在 `agent/1688-web-sourcing-tests`，测试前需先合入对应生产分支的最新提交。

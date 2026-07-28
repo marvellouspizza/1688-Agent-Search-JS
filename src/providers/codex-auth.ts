@@ -13,7 +13,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { PurchaseProviderError } from "./errors.js";
+import { PurchaseProviderError } from "./errors";
 
 export const CODEX_OAUTH_TOKEN_URL = "https://auth.openai.com/oauth/token";
 export const CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -129,10 +129,10 @@ function readAuthPayload(options: CodexAuthOptions): { path: string; payload: Re
   const path = join(getLocalCodexHome(options), "auth.json");
   let payload: unknown;
   try {
-    const stat = lstatSync(path);
+    const stat = lstatSync(/* turbopackIgnore: true */ path);
     if (stat.isSymbolicLink()) throw new PurchaseProviderError("Codex 登录文件不能是符号链接");
     if ((stat.mode & 0o077) !== 0) throw new PurchaseProviderError(`Codex 登录文件权限过宽，请执行：chmod 600 ${path}`);
-    payload = JSON.parse(readFileSync(path, "utf8"));
+    payload = JSON.parse(readFileSync(/* turbopackIgnore: true */ path, "utf8"));
   } catch (error) {
     if (error instanceof PurchaseProviderError) throw error;
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
