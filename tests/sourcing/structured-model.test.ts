@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PurchaseConfig } from "../../src/config";
-import { OPENAI_PROVIDER } from "../../src/config";
-import { createStructuredModelClient } from "../../src/sourcing/structured-model";
+import { CODEX_PROVIDER, OPENAI_PROVIDER } from "../../src/config";
+import { createResponsesModelClient } from "../../src/providers/responses-model";
+
+vi.mock("../../src/providers/codex-auth", () => ({
+  buildCodexChatGptHeaders: () => ({ Authorization: "Bearer test-token", "Content-Type": "application/json" }),
+  loadLocalCodexChatGptAuth: () => ({ accessToken: "test-token" }),
+  refreshLocalCodexAuth: vi.fn(),
+}));
 
 const config: PurchaseConfig = {
   provider: OPENAI_PROVIDER,
@@ -12,7 +18,7 @@ const config: PurchaseConfig = {
   searxngTimeoutSeconds: 5,
 };
 
-describe("Responses structured model client", () => {
+describe("Responses model client", () => {
   beforeEach(() => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
   });
@@ -30,7 +36,7 @@ describe("Responses structured model client", () => {
         output: [{ type: "function_call", call_id: "call_1", name: "web_search", arguments: "{\"query\":\"杯子\",\"limit\":20}" }],
       });
     });
-    const client = createStructuredModelClient(config, { fetchImpl: fetchImpl as typeof fetch });
+    const client = createResponsesModelClient(config, { fetchImpl: fetchImpl as typeof fetch });
     await expect(client.requireToolCall({
       instructions: "必须搜索",
       input: [{ role: "user", content: "{}" }],
@@ -52,7 +58,7 @@ describe("Responses structured model client", () => {
       { type: "function_call", call_id: "2", name: "web_search", arguments: "{}" },
     ] },
   ])("rejects output that is not exactly one function call", async ({ output }) => {
-    const client = createStructuredModelClient(config, {
+    const client = createResponsesModelClient(config, {
       fetchImpl: vi.fn(async () => Response.json({ status: "completed", output })) as typeof fetch,
     });
     await expect(client.requireToolCall({
@@ -63,7 +69,7 @@ describe("Responses structured model client", () => {
   });
 
   it("rejects malformed tool arguments", async () => {
-    const client = createStructuredModelClient(config, {
+    const client = createResponsesModelClient(config, {
       fetchImpl: vi.fn(async () => Response.json({
         status: "completed",
         output: [{ type: "function_call", call_id: "1", name: "web_search", arguments: "not-json" }],
@@ -78,7 +84,7 @@ describe("Responses structured model client", () => {
 
   it("duplicates the JSON schema in instructions and validates the parsed value", async () => {
     let body: Record<string, unknown> = {};
-    const client = createStructuredModelClient(config, {
+    const client = createResponsesModelClient(config, {
       fetchImpl: vi.fn(async (_url, init) => {
         body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "{\"name\":\"杯子\"}" }] }] });
@@ -100,7 +106,7 @@ describe("Responses structured model client", () => {
   });
 
   it("rejects prose-wrapped JSON", async () => {
-    const client = createStructuredModelClient(config, {
+    const client = createResponsesModelClient(config, {
       fetchImpl: vi.fn(async () => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "结果：{\"ok\":true}" }] }] })) as typeof fetch,
     });
     await expect(client.completeJson({
@@ -110,5 +116,48 @@ describe("Responses structured model client", () => {
       schema: { type: "object" },
       parse: (value) => value,
     })).rejects.toThrow(/不是有效 JSON/u);
+  });
+
+  it("sends plain chat with store disabled and no tools", async () => {
+    let body: Record<string, unknown> = {};
+    const client = createResponsesModelClient(config, {
+      fetchImpl: vi.fn(async (_url, init) => {
+        body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "output_text", text: "你好，我能帮你梳理采购需求。" }] }],
+        });
+      }) as typeof fetch,
+    });
+    await expect(client.completeText({
+      instructions: "普通采购对话",
+      input: [{ role: "user", content: "你好" }],
+    })).resolves.toBe("你好，我能帮你梳理采购需求。");
+    expect(body).toMatchObject({ store: false, stream: false, tools: [], tool_choice: "none", parallel_tool_calls: false });
+  });
+
+  it("uses streaming Codex transport while still exposing no chat tools", async () => {
+    let body: Record<string, unknown> = {};
+    const codexConfig: PurchaseConfig = { ...config, provider: CODEX_PROVIDER };
+    const client = createResponsesModelClient(codexConfig, {
+      fetchImpl: vi.fn(async (_url, init) => {
+        body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        const stream = [
+          'data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"你好"}]}}',
+          "",
+          'data: {"type":"response.completed","response":{"status":"completed"}}',
+          "",
+          "data: [DONE]",
+          "",
+        ].join("\n");
+        return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+      }) as typeof fetch,
+    });
+    await expect(client.completeText({ instructions: "聊天", input: [{ role: "user", content: "你好" }] }))
+      .resolves.toBe("你好");
+    expect(body.stream).toBe(true);
+    expect(body).not.toHaveProperty("tools");
+    expect(body).not.toHaveProperty("tool_choice");
+    expect(body).not.toHaveProperty("parallel_tool_calls");
   });
 });

@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PurchaseConfig } from "../../src/config";
 import { PurchaseInvalidResponse, PurchaseProviderError } from "../../src/providers/errors";
+import type { ResponsesModelClient } from "../../src/providers/responses-model";
 import type { ProcurementItem } from "../../src/sourcing/contracts";
 import type { LoadedSkill } from "../../src/sourcing/skill-loader";
-import type { StructuredModelClient } from "../../src/sourcing/structured-model";
 import { sourceProcurementItem } from "../../src/sourcing/workflow";
 
 const config: PurchaseConfig = {
@@ -32,7 +32,7 @@ const skills: LoadedSkill[] = [
   { name: "1688-find-product-links", version: "2.0.0", content: "SEARCH_SKILL_BODY", sha256: "b".repeat(64) },
 ];
 
-class FakeModel implements StructuredModelClient {
+class FakeModel implements ResponsesModelClient {
   readonly toolInstructions: string[] = [];
   readonly completeInstructions: string[] = [];
   private queryIndex = 0;
@@ -42,7 +42,11 @@ class FakeModel implements StructuredModelClient {
     private readonly invalidRanking = false,
   ) {}
 
-  async completeJson<T>(options: Parameters<StructuredModelClient["completeJson"]>[0]): Promise<T> {
+  async completeText(): Promise<string> {
+    return "unused";
+  }
+
+  async completeJson<T>(options: Parameters<ResponsesModelClient["completeJson"]>[0]): Promise<T> {
     this.completeInstructions.push(options.instructions);
     if (options.schemaName === "identify_1688_product") {
       return options.parse({
@@ -63,7 +67,7 @@ class FakeModel implements StructuredModelClient {
     }) as T;
   }
 
-  async requireToolCall(options: Parameters<StructuredModelClient["requireToolCall"]>[0]) {
+  async requireToolCall(options: Parameters<ResponsesModelClient["requireToolCall"]>[0]) {
     this.toolInstructions.push(options.instructions);
     const query = this.queries[Math.min(this.queryIndex, this.queries.length - 1)] ?? "保温杯";
     this.queryIndex += 1;
