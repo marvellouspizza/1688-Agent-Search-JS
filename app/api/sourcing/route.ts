@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 
+import {
+  isSameOriginRequest,
+  readBoundedRequestBytes,
+  RequestTooLargeError,
+} from "../../../src/http/request-safety";
 import { REQUEST_COUNT_MAX, REQUEST_COUNT_MIN, type ProcurementItem } from "../../../src/sourcing/contracts";
 import {
   MAX_UPLOAD_BYTES,
@@ -63,48 +68,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 }
 
-class RequestTooLargeError extends Error {
-  override readonly name = "RequestTooLargeError";
-}
-
 async function readBoundedMultipartForm(request: Request): Promise<FormData> {
-  if (!request.body) throw new Error("请求体为空");
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_MULTIPART_BYTES) {
-      await reader.cancel();
-      throw new RequestTooLargeError("请求体过大；采购表不能超过 10 MiB");
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const body = await readBoundedRequestBytes(request, MAX_MULTIPART_BYTES, "请求体过大；采购表不能超过 10 MiB");
   return await new Request(request.url, {
     method: "POST",
     headers: request.headers,
     body,
   }).formData();
-}
-
-function isSameOriginRequest(request: Request): boolean {
-  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
-  if (fetchSite === "cross-site") return false;
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
 }
 
 function parseRequestedCount(value: FormDataEntryValue | null): number {

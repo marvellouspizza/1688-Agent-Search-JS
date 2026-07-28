@@ -3,20 +3,22 @@
 import {
   ArrowSquareOut,
   CaretDown,
+  ChatCircleDots,
   CheckCircle,
   FileXls,
   MagnifyingGlass,
   PaperPlaneTilt,
   Plus,
   SidebarSimple,
-  SpinnerGap,
   SpinnerBall,
+  SpinnerGap,
   UploadSimple,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { useRef, useState, type FormEvent } from "react";
 
+import type { ChatMessage, ChatResponse } from "../src/chat/contracts";
 import type { SourcingResponse } from "../src/sourcing/contracts";
 
 interface RecentTask {
@@ -24,6 +26,8 @@ interface RecentTask {
   readonly createdAt: string;
   readonly status: "completed" | "failed";
 }
+
+type InputMode = "chat" | "search";
 
 const SEARCH_EXAMPLES = [
   "不锈钢保温杯 500ml 带提手",
@@ -34,9 +38,14 @@ const SEARCH_EXAMPLES = [
   "布艺收纳箱 大号 带盖",
 ] as const;
 
+const CHAT_HISTORY_MAX_MESSAGES = 23;
+const CHAT_HISTORY_MAX_CHARACTERS = 40_000;
+
 export default function HomePage() {
   const [query, setQuery] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<InputMode>("chat");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [requestedCount, setRequestedCount] = useState(20);
   const [result, setResult] = useState<SourcingResponse | null>(null);
   const [error, setError] = useState("");
@@ -45,31 +54,18 @@ export default function HomePage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const searchTriggered = Boolean(file) || mode === "search" || isSearchCommand(query);
   const hasInput = Boolean(query.trim() || file);
+  const hasOutput = Boolean(result || messages.length > 0);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!hasInput || submitting) return;
     setSubmitting(true);
     setError("");
-    setResult(null);
-    const form = new FormData();
-    form.set("requestedCount", String(requestedCount));
-    if (file) form.set("file", file);
-    else form.set("query", query.trim());
     try {
-      const response = await fetch("/api/sourcing", { method: "POST", body: form });
-      const payload: unknown = await response.json();
-      if (isSourcingResponse(payload)) {
-        setResult(payload);
-        rememberTask({
-          label: file?.name ?? query.trim().replace(/^搜索\s*/u, ""),
-          createdAt: new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()),
-          status: payload.status,
-        });
-      } else {
-        setError(isRecord(payload) && typeof payload.error === "string" ? payload.error : "请求没有返回有效结果");
-      }
+      if (searchTriggered) await submitSourcing();
+      else await submitChat();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "无法连接服务");
     } finally {
@@ -77,21 +73,63 @@ export default function HomePage() {
     }
   }
 
-  function rememberTask(task: RecentTask) {
-    setRecentTasks((current) => {
-      return [task, ...current.filter((item) => item.label !== task.label)].slice(0, 8);
+  async function submitChat() {
+    const userMessage: ChatMessage = { role: "user", content: query.trim() };
+    const requestMessages = boundChatHistory([...messages, userMessage]);
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: requestMessages }),
     });
+    const payload: unknown = await response.json();
+    if (!isChatResponse(payload)) throw new Error(apiError(payload, "对话没有返回有效回复"));
+    setResult(null);
+    setMessages([...requestMessages, { role: "assistant", content: payload.reply }]);
+    setQuery("");
+  }
+
+  async function submitSourcing() {
+    const form = new FormData();
+    form.set("requestedCount", String(requestedCount));
+    if (file) form.set("file", file);
+    else form.set("query", query.trim());
+    const response = await fetch("/api/sourcing", { method: "POST", body: form });
+    const payload: unknown = await response.json();
+    if (!isSourcingResponse(payload)) throw new Error(apiError(payload, "搜索没有返回有效结果"));
+    setMessages([]);
+    setResult(payload);
+    rememberTask({
+      label: file?.name ?? query.trim().replace(/^搜索(?:一下)?\s*/u, ""),
+      createdAt: new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()),
+      status: payload.status,
+    });
+  }
+
+  function rememberTask(task: RecentTask) {
+    setRecentTasks((current) => [task, ...current.filter((item) => item.label !== task.label)].slice(0, 8));
   }
 
   function chooseFile(selected: File | null) {
     setFile(selected);
-    if (selected) setQuery("");
+    if (selected) {
+      setMode("search");
+      setQuery("");
+    }
     setError("");
+  }
+
+  function selectMode(nextMode: InputMode) {
+    setMode(nextMode);
+    setFile(null);
+    setError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function reset() {
     setQuery("");
     setFile(null);
+    setMode("chat");
+    setMessages([]);
     setResult(null);
     setError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -113,29 +151,33 @@ export default function HomePage() {
         </button>
 
         <div className="history">
-          <p className="history-title">{recentTasks.length > 0 ? "最近任务" : "搜索示例"}</p>
+          <p className="history-title">{recentTasks.length > 0 ? "最近搜索" : "搜索示例"}</p>
           {recentTasks.length > 0 ? recentTasks.map((task) => (
             <button className="history-item" type="button" key={`${task.label}-${task.createdAt}`} disabled={submitting}>
               <span>{task.label}</span>
               <small>{task.createdAt}</small>
             </button>
-          )) : (
-            SEARCH_EXAMPLES.map((example) => (
-              <button className="history-item example" type="button" key={example} disabled={submitting} onClick={() => { setQuery(example); setFile(null); }}>
-                <span>{example}</span>
-                <small>点击填入搜索框</small>
-              </button>
-            ))
-          )}
+          )) : SEARCH_EXAMPLES.map((example) => (
+            <button
+              className="history-item example"
+              type="button"
+              key={example}
+              disabled={submitting}
+              onClick={() => { setQuery(example); setFile(null); setMode("search"); }}
+            >
+              <span>{example}</span>
+              <small>点击进入商品搜索</small>
+            </button>
+          ))}
         </div>
 
         <div className="sidebar-note">
           <CheckCircle size={18} weight="fill" />
-          <span>仅输出经校验的 1688 商品链接</span>
+          <span>正常聊天 · 搜索严格校验</span>
         </div>
       </aside>
 
-      <main className={`main-canvas${result ? " has-results" : ""}`} id="top">
+      <main className={`main-canvas${hasOutput ? " has-results" : ""}`} id="top">
         <header className="topbar">
           <div className="topbar-center">
             <button className="nav-link" type="button" disabled={submitting} onClick={() => setHelpOpen((open) => !open)}>
@@ -152,8 +194,8 @@ export default function HomePage() {
           {helpOpen ? (
             <div className="help-popover" role="dialog" aria-label="使用说明">
               <button type="button" aria-label="关闭" disabled={submitting} onClick={() => setHelpOpen(false)}><X size={16} /></button>
-              <strong>两种方式，结果规则相同</strong>
-              <p>输入“搜索 商品名称”，或上传固定 8 列表头的采购表。每个商品必须返回你指定数量的不同 1688 商品详情链接，否则明确标记失败。</p>
+              <strong>聊天与搜索，按程序明确分流</strong>
+              <p>普通文字用于正常对话。选择“搜索商品”、输入“搜索 商品名称”，或上传固定表头采购表时，程序才会强制读取 Skill、调用搜索工具并严格校验链接数量。</p>
             </div>
           ) : null}
         </header>
@@ -161,7 +203,7 @@ export default function HomePage() {
         <section className="hero" aria-labelledby="hero-title">
           <h1 id="hero-title">
             <span className="hero-mark"><SpinnerBall size={50} weight="fill" /></span>
-            <span>一句话，找到准确的商品链接</span>
+            <span>能聊天，也能按流程找商品</span>
           </h1>
 
           <form className="composer" onSubmit={handleSubmit}>
@@ -174,19 +216,23 @@ export default function HomePage() {
                 </div>
               ) : (
                 <textarea
-                  aria-label="商品搜索需求"
+                  aria-label="采购对话或商品搜索"
                   value={query}
                   disabled={submitting}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="输入商品名称，或上传采购表…"
-                  maxLength={500}
+                  placeholder={searchTriggered ? "输入要搜索的商品名称…" : "聊聊采购需求，或输入“搜索 商品名称”…"}
+                  maxLength={searchTriggered ? 500 : 4_000}
                   rows={2}
                 />
               )}
 
               <div className="composer-toolbar">
                 <div className="input-actions">
-                  <button className="mode-button active" type="button" disabled={submitting} onClick={() => { setFile(null); fileInputRef.current?.focus(); }}>
+                  <button className={`mode-button${mode === "chat" && !file ? " active" : ""}`} type="button" disabled={submitting} onClick={() => selectMode("chat")}>
+                    <ChatCircleDots size={18} weight="bold" />
+                    正常聊天
+                  </button>
+                  <button className={`mode-button${mode === "search" || file ? " active" : ""}`} type="button" disabled={submitting} onClick={() => selectMode("search")}>
                     <MagnifyingGlass size={18} weight="bold" />
                     搜索商品
                   </button>
@@ -205,29 +251,39 @@ export default function HomePage() {
                 </div>
 
                 <div className="submit-actions">
-                  <label className="count-control" title="每个商品需要返回的链接数">
-                    <span className="sr-only">商品链接数量</span>
-                    <select value={requestedCount} disabled={submitting} onChange={(event) => setRequestedCount(Number(event.target.value))}>
-                      {Array.from({ length: 20 }, (_, index) => index + 1).map((count) => (
-                        <option value={count} key={count}>{count}</option>
-                      ))}
-                    </select>
-                    <CaretDown size={15} weight="bold" />
-                  </label>
-                  <button className="send-button" type="submit" disabled={!hasInput || submitting} aria-label="开始搜索">
+                  {searchTriggered ? (
+                    <label className="count-control" title="每个商品需要返回的链接数">
+                      <span className="sr-only">商品链接数量</span>
+                      <select value={requestedCount} disabled={submitting} onChange={(event) => setRequestedCount(Number(event.target.value))}>
+                        {Array.from({ length: 20 }, (_, index) => index + 1).map((count) => (
+                          <option value={count} key={count}>{count}</option>
+                        ))}
+                      </select>
+                      <CaretDown size={15} weight="bold" />
+                    </label>
+                  ) : null}
+                  <button className="send-button" type="submit" disabled={!hasInput || submitting} aria-label={searchTriggered ? "开始搜索" : "发送消息"}>
                     {submitting ? <SpinnerGap className="spin" size={23} weight="bold" /> : <PaperPlaneTilt size={23} weight="fill" />}
                   </button>
                 </div>
               </div>
             </div>
           </form>
-          <p className="validation-note">只返回经程序校验的 1688 商品详情链接 · 每项严格 {requestedCount} 个</p>
+          <p className="validation-note">
+            {searchTriggered
+              ? `强制读取 Skill、调用搜索工具并严格返回 ${requestedCount} 个商品链接`
+              : "普通聊天不会调用搜索 · 输入“搜索 商品”可自动触发强制流程"}
+          </p>
         </section>
 
         {submitting ? (
           <section className="progress-card" aria-live="polite">
             <span className="progress-icon"><SpinnerGap className="spin" size={24} /></span>
-            <div><strong>正在执行 1688 专属搜索</strong><p>读取指定 Skill、强制调用搜索工具并校验商品链接…</p></div>
+            {searchTriggered ? (
+              <div><strong>正在执行 1688 专属搜索</strong><p>读取指定 Skill、强制调用搜索工具并校验商品链接…</p></div>
+            ) : (
+              <div><strong>正在回复</strong><p>这次是普通对话，不会调用商品搜索工具…</p></div>
+            )}
           </section>
         ) : null}
 
@@ -238,9 +294,29 @@ export default function HomePage() {
           </section>
         ) : null}
 
+        {messages.length > 0 ? <ChatPanel messages={messages} /> : null}
         {result ? <ResultsPanel result={result} /> : null}
       </main>
     </div>
+  );
+}
+
+function ChatPanel({ messages }: { readonly messages: readonly ChatMessage[] }) {
+  return (
+    <section className="chat-panel" aria-live="polite" aria-label="采购对话">
+      <div className="chat-heading">
+        <span className="status-pill completed">普通对话</span>
+        <h2>采购智能体</h2>
+      </div>
+      <div className="chat-messages">
+        {messages.map((message, index) => (
+          <article className={`chat-message ${message.role}`} key={`${message.role}-${index}`}>
+            <span>{message.role === "user" ? "你" : "采购智能体"}</span>
+            <p>{message.content}</p>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -292,7 +368,7 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
               <div>
                 <strong>实际搜索词</strong>
                 {item.queriesUsed.length > 0 ? (
-                  <ol>{item.queriesUsed.map((query) => <li key={query}>{query}</li>)}</ol>
+                  <ol>{item.queriesUsed.map((usedQuery) => <li key={usedQuery}>{usedQuery}</li>)}</ol>
                 ) : <p>尚未执行有效搜索</p>}
                 {item.status === "completed" ? (
                   <>
@@ -309,6 +385,27 @@ function ResultsPanel({ result }: { readonly result: SourcingResponse }) {
       </div>
     </section>
   );
+}
+
+function isSearchCommand(value: string): boolean {
+  return /^\s*搜索(?:一下)?\s*\S/u.test(value);
+}
+
+function boundChatHistory(messages: ChatMessage[]): ChatMessage[] {
+  const bounded = messages.slice();
+  while (bounded.length > CHAT_HISTORY_MAX_MESSAGES
+    || bounded.reduce((sum, message) => sum + message.content.length, 0) > CHAT_HISTORY_MAX_CHARACTERS) {
+    bounded.splice(0, Math.min(2, bounded.length - 1));
+  }
+  return bounded;
+}
+
+function apiError(value: unknown, fallback: string): string {
+  return isRecord(value) && typeof value.error === "string" ? value.error : fallback;
+}
+
+function isChatResponse(value: unknown): value is ChatResponse {
+  return isRecord(value) && typeof value.reply === "string" && Boolean(value.reply.trim());
 }
 
 function statusText(status: SourcingResponse["status"]): string {

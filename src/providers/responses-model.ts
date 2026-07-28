@@ -4,8 +4,8 @@ import {
   buildCodexChatGptHeaders,
   loadLocalCodexChatGptAuth,
   refreshLocalCodexAuth,
-} from "../providers/codex-auth";
-import { PurchaseInvalidResponse, PurchaseProviderError } from "../providers/errors";
+} from "./codex-auth";
+import { PurchaseInvalidResponse, PurchaseProviderError } from "./errors";
 
 const CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
@@ -17,7 +17,12 @@ export interface FunctionToolDefinition {
   readonly parameters: Record<string, unknown>;
 }
 
-export interface StructuredModelClient {
+export interface ResponsesModelClient {
+  completeText(options: {
+    readonly instructions: string;
+    readonly input: readonly Record<string, unknown>[];
+  }): Promise<string>;
+
   completeJson<T>(options: {
     readonly instructions: string;
     readonly input: readonly Record<string, unknown>[];
@@ -33,18 +38,35 @@ export interface StructuredModelClient {
   }): Promise<{ callId: string; name: string; arguments: Record<string, unknown> }>;
 }
 
-export function createStructuredModelClient(
+export function createResponsesModelClient(
   config: PurchaseConfig,
   options: { readonly fetchImpl?: typeof fetch } = {},
-): StructuredModelClient {
-  return new ResponsesStructuredModelClient(config, options.fetchImpl ?? fetch);
+): ResponsesModelClient {
+  return new ResponsesModelClientImpl(config, options.fetchImpl ?? fetch);
 }
 
-class ResponsesStructuredModelClient implements StructuredModelClient {
+class ResponsesModelClientImpl implements ResponsesModelClient {
   constructor(
     private readonly config: PurchaseConfig,
     private readonly fetchImpl: typeof fetch,
   ) {}
+
+  async completeText(options: {
+    readonly instructions: string;
+    readonly input: readonly Record<string, unknown>[];
+  }): Promise<string> {
+    const response = await this.request({
+      model: this.config.model,
+      instructions: options.instructions,
+      input: options.input,
+      store: false,
+      stream: false,
+      tools: [],
+      tool_choice: "none",
+      parallel_tool_calls: false,
+    });
+    return extractVisibleText(response, "模型没有返回可见回复");
+  }
 
   async completeJson<T>(options: {
     readonly instructions: string;
@@ -161,13 +183,19 @@ class ResponsesStructuredModelClient implements StructuredModelClient {
   }
 
   private async requestCodex(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const codexPayload: Record<string, unknown> = { ...payload, stream: true };
+    if (Array.isArray(codexPayload.tools) && codexPayload.tools.length === 0) {
+      delete codexPayload.tools;
+      delete codexPayload.tool_choice;
+      delete codexPayload.parallel_tool_calls;
+    }
     let auth = loadLocalCodexChatGptAuth();
-    let response = await this.fetchResponse(CODEX_RESPONSES_URL, payload, buildCodexChatGptHeaders(auth.accessToken), "Codex");
+    let response = await this.fetchResponse(CODEX_RESPONSES_URL, codexPayload, buildCodexChatGptHeaders(auth.accessToken), "Codex");
     if (response.status === 401) {
       auth = await refreshLocalCodexAuth({ fetchImpl: this.fetchImpl });
-      response = await this.fetchResponse(CODEX_RESPONSES_URL, payload, buildCodexChatGptHeaders(auth.accessToken), "Codex");
+      response = await this.fetchResponse(CODEX_RESPONSES_URL, codexPayload, buildCodexChatGptHeaders(auth.accessToken), "Codex");
     }
-    return await this.parseResponse(response, "Codex");
+    return await this.parseCodexResponse(response);
   }
 
   private async fetchJson(
@@ -218,6 +246,25 @@ class ResponsesStructuredModelClient implements StructuredModelClient {
     }
     return payload;
   }
+
+  private async parseCodexResponse(response: Response): Promise<Record<string, unknown>> {
+    const bytes = await readBoundedBytes(response, MAX_MODEL_RESPONSE_BYTES);
+    const text = new TextDecoder().decode(bytes);
+    if (!response.ok) {
+      throw new PurchaseProviderError(`Codex Responses 请求失败（HTTP ${response.status}）${httpErrorDetail(text)}`);
+    }
+    if (response.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(text);
+      } catch (error) {
+        throw new PurchaseInvalidResponse("Codex Responses 没有返回有效 JSON", { cause: error });
+      }
+      if (!isRecord(payload)) throw new PurchaseInvalidResponse("Codex Responses 顶层格式无效");
+      return payload;
+    }
+    return parseCodexSse(text);
+  }
 }
 
 async function readBoundedBytes(response: Response, maximum: number): Promise<Uint8Array> {
@@ -246,6 +293,75 @@ async function readBoundedBytes(response: Response, maximum: number): Promise<Ui
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractVisibleText(response: Record<string, unknown>, emptyMessage: string): string {
+  if (!Array.isArray(response.output)) throw new PurchaseInvalidResponse("模型没有返回 output 列表");
+  const textParts: string[] = [];
+  for (const item of response.output) {
+    if (!isRecord(item) || item.type !== "message" || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (!isRecord(part)) continue;
+      if (part.type === "refusal" && typeof part.refusal === "string") {
+        throw new PurchaseInvalidResponse(`模型拒绝回复：${part.refusal.slice(0, 300)}`);
+      }
+      if (part.type === "output_text" && typeof part.text === "string") textParts.push(part.text);
+    }
+  }
+  const text = textParts.join("").trim();
+  if (!text) throw new PurchaseInvalidResponse(emptyMessage);
+  return text;
+}
+
+function parseCodexSse(text: string): Record<string, unknown> {
+  let completed: Record<string, unknown> | undefined;
+  const outputItems: Record<string, unknown>[] = [];
+  const textDeltas: string[] = [];
+  for (const block of text.split(/\r?\n\r?\n/gu)) {
+    const data = block.split(/\r?\n/gu)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (!data || data === "[DONE]") continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(data);
+    } catch (error) {
+      throw new PurchaseInvalidResponse("Codex SSE 事件不是有效 JSON", { cause: error });
+    }
+    if (!isRecord(event)) continue;
+    if (event.type === "error") {
+      throw new PurchaseProviderError(typeof event.message === "string" ? event.message : "Codex Responses 流返回错误");
+    }
+    if (event.type === "response.output_item.done" && isRecord(event.item)) outputItems.push(event.item);
+    else if (event.type === "response.output_text.delta" && typeof event.delta === "string") textDeltas.push(event.delta);
+    else if (event.type === "response.completed" && isRecord(event.response)) completed = { ...event.response };
+  }
+  if (!completed) throw new PurchaseInvalidResponse("Codex Responses 流未返回完成事件");
+  if (outputItems.length > 0) completed.output = outputItems;
+  else if (textDeltas.length > 0) {
+    completed.output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text: textDeltas.join("") }] }];
+  } else if (!Array.isArray(completed.output)) completed.output = [];
+  if (completed.status !== undefined && completed.status !== "completed") {
+    throw new PurchaseInvalidResponse("Codex Responses 未成功完成");
+  }
+  return completed;
+}
+
+function httpErrorDetail(text: string): string {
+  const raw = text.trim().slice(0, 8_000);
+  if (!raw) return "";
+  try {
+    const payload: unknown = JSON.parse(raw);
+    if (isRecord(payload)) {
+      if (isRecord(payload.error) && typeof payload.error.message === "string") return `：${payload.error.message.slice(0, 500)}`;
+      if (typeof payload.detail === "string") return `：${payload.detail.slice(0, 500)}`;
+      if (typeof payload.message === "string") return `：${payload.message.slice(0, 500)}`;
+    }
+  } catch {
+    return "";
+  }
+  return "";
 }
 
 function safeError(error: unknown): string {
