@@ -1,45 +1,66 @@
-# Design QA — 1688 商品链接助手
+# Design QA — 首页宽版紧凑聊天框
 
-Status: **Passed**
+source visual truth path:
 
-## Visual target
+- `/var/folders/_y/rd9459rn31v2gf7twqltg8jm0000gn/T/codex-clipboard-73745132-4503-4d2f-8c25-e43b9de46614.png` — 默认宽度参考，2034 × 1082 px
+- `/var/folders/_y/rd9459rn31v2gf7twqltg8jm0000gn/T/codex-clipboard-599ee5fb-f42c-4e7c-8636-46ceceb96085.png` — 紧凑高度与工具栏参考，1478 × 181 px
 
-- Approved reference: `/Users/momo/.codex/generated_images/019fa297-6648-7ee0-880d-2141923b8a06/exec-3571b41f-e2c9-4154-a27e-549b2fbc0bb8.png`
-- Desktop implementation: `docs/visual-qa/implementation-final.png`
-- Side-by-side comparison: `docs/visual-qa/comparison-final.png`
-- Mobile implementation: `docs/visual-qa/mobile.png`
+implementation screenshot path:
 
-## Desktop comparison — 1672 × 940
+- `/Users/momo/Documents/Prejects/1688-Agent-Search-JS/home-composer-wide-qa.jpg` — 完整首页
+- `/Users/momo/Documents/Prejects/1688-Agent-Search-JS/home-composer-wide-focused.jpg` — 宽版聊天框聚焦对比
 
-- Layout: the 266px white sidebar, centered hero, 790px composer, headline-to-composer spacing, header alignment, radii and elevation match the approved reference structure.
-- Typography: Chinese system sans-serif fallback is crisp; headline scale, weight and gradient hierarchy match the target. Long helper text remains legible and does not collide with controls.
-- Color: pale blue canvas, blue center glow, warm white top-right tint, navy-to-blue headline, primary button and send-button gradients match the selected palette. No 1688 orange was introduced.
-- Surfaces: composer uses the same translucent outer frame, white inner surface, fine cool border and soft blue shadow treatment as the target.
-- Icons: all UI icons come from one Phosphor icon family; alignment and weights are consistent. The circular brand mark is the closest library match to the reference dot cluster.
-- Copy: labels describe the actual product-link-only workflow and exact-count rule.
+viewport: 2560 × 1440 CSS px，device scale factor 1。
 
-## Responsive pass — 480 × 844
+source and implementation dimensions:
 
-- Sidebar and secondary navigation collapse cleanly.
-- Headline wraps without clipping.
-- Composer, mode buttons, count selector and send control remain visible and usable.
-- Document `scrollWidth` equals viewport width; no horizontal overflow was observed.
+- width reference composer: 约 1680 px
+- implementation composer CSS width: 1680 px
+- implementation full view: 2560 × 1440 px
+- implementation focused crop: 1725 × 150 px
+- 桌面端最大宽度设为 1680px；窗口不足时使用 `calc(100% - 64px)`，窄屏继续使用原响应式边距。
 
-## Interaction pass
+state: 首页普通聊天空输入态，发送按钮禁用。
 
-- Search examples fill the query input and enable submit.
-- Requested count can be changed from 1 through 20 and immediately updates the exact-count helper text.
-- Help popover opens with the two supported input modes and exact-count behavior.
-- `.xlsx/.xls` chooser accepts the approved `好找.xlsx` fixture, displays its filename, removes the text field and enables submit.
-- Standard workbook template downloads successfully with the fixed eight-column header on row 3.
-- Empty input keeps submit disabled; selected input enables it.
+## Full-view comparison evidence
 
-## Accessibility pass
+- 默认聊天框宽度与最新参考图一致，视觉上横向覆盖主工作区。
+- 标题仍居中，聊天框扩宽后没有改变标题、侧栏或背景层级。
+- 高度继续采用上一轮确认的紧凑形态，没有恢复成宽度参考图中的高框。
 
-- Main controls have semantic button, link, textarea, select and dialog roles.
-- Search, upload, count, submit, close and sidebar icon controls have accessible names.
-- Text and primary controls retain sufficient contrast against translucent surfaces.
-- Reduced-motion preference disables nonessential transitions and spinner repetition.
-- Mobile controls remain separated and do not overlap.
+## Focused-region comparison evidence
 
-No blocker or high-severity visual mismatch remains.
+- 字体与排版：输入提示、状态提示的字体、字重和行高保持不变，扩宽后没有拉伸或换行。
+- 间距与布局：1680px 桌面宽度匹配参考；内部仍为顶部输入、底部附件/状态/发送按钮结构。
+- 颜色与视觉 token：浅白表面、淡蓝边线、灰蓝提示文字和深蓝渐变按钮保持一致。
+- 图像与图标：没有新增图片资产；继续使用项目已有 Phosphor 附件与发送图标。
+- 文案：普通聊天状态提示保持“普通聊天不会调用商品搜索”。
+
+## Comparison history
+
+1. 上一轮紧凑框最大宽度为 840px；新参考图明确指出默认桌面宽度应约为 1680px，判定为 P2 尺寸偏差。
+2. 修复：将 `.hero` 桌面最大宽度由 840px 调整为 1680px，同时保留 64px 安全边距和移动端覆盖规则。
+3. 修复后浏览器截图中聊天框为 1680px，和参考宽度一致；未发现新的 P0、P1 或 P2 问题。
+
+## Findings
+
+- 无可执行的 P0、P1 或 P2 问题。
+- P3：宽度参考图和紧凑高度参考图来自不同裁切与缩放状态，最终实现按用户连续指令组合两者，而不是完整复刻任一单张截图。
+
+## Interaction checks
+
+- textarea、附件按钮和发送按钮均保持可访问名称。
+- 扩宽后底部工具栏没有遮挡、换行或横向溢出。
+- `npm run typecheck`: passed
+- `npm run build`: passed
+- `git diff --check`: passed
+
+## Implementation checklist
+
+- [x] 默认桌面宽度 1680px
+- [x] 常规屏幕保留左右 32px 安全边距
+- [x] 移动端保持原响应式宽度
+- [x] 保留紧凑高度与底部工具栏
+- [x] 不改变搜索、附件和发送逻辑
+
+final result: passed
