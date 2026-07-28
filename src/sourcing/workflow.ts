@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { PurchaseConfig } from "../config";
 import { PurchaseInvalidResponse, PurchaseProviderError } from "../providers/errors";
+import type { ResponsesModelClient } from "../providers/responses-model";
 import { WEB_SEARCH_SCHEMA, webSearchHandler } from "../tools/web/search";
 import {
   assertExactSuccessCount,
@@ -11,7 +12,6 @@ import {
 } from "./contracts";
 import { candidatesFromSearchResult, type SearchCandidate } from "./product-url";
 import type { LoadedSkill } from "./skill-loader";
-import type { StructuredModelClient } from "./structured-model";
 
 const MAX_SEARCH_ATTEMPTS = 8;
 const MAX_TOOL_CALL_RETRIES = 2;
@@ -41,7 +41,7 @@ export async function sourceProcurementItem(options: {
   readonly item: ProcurementItem;
   readonly requestedCount: number;
   readonly skills: readonly LoadedSkill[];
-  readonly model: StructuredModelClient;
+  readonly model: ResponsesModelClient;
   readonly config: PurchaseConfig;
 }): Promise<SourcingItemResult> {
   const { item, requestedCount, skills, model, config } = options;
