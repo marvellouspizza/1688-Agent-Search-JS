@@ -156,6 +156,6 @@ Run `npm run typecheck`, `npm run build`, and `npm audit --omit=dev --registry=h
 
 Merge the latest production commit into `agent/1688-web-sourcing-tests`, add test-only files there, then run `npm run typecheck`, `npm test`, and `npm run build`. Tests must cover ordinary `你好` chat, selected search mode, `搜索 …` auto-routing, and workbook routing.
 
-- [ ] **Step 4: Request code review and update PR #1**
+- [x] **Step 4: Request code review and update PR #1**
 
 Resolve Critical/Important findings, push both branches, and leave PR #1 open and unmerged until the user explicitly approves merging.
